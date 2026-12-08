@@ -1,5 +1,15 @@
+import { collection, getDocs } from 'firebase/firestore';
 import * as Location from 'expo-location';
-import { Share } from 'react-native';
+import { Linking } from 'react-native';
+import { db } from '../lib/firebase';
+import { LatLng } from '../types';
+
+export type PickupSpot = {
+  id: string;
+  name: string;
+  subtitle: string;
+  location: LatLng;
+};
 
 export type LocationPermissionState = 'granted' | 'denied' | 'undetermined';
 
@@ -8,12 +18,20 @@ export async function requestLocationPermission(): Promise<LocationPermissionSta
   return status as LocationPermissionState;
 }
 
-export async function getCurrentLocation() {
-  return Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+/** Curated safe pick-up zones (campus libraries, lit rideshare lots …) maintained by nite staff. */
+export async function getPickupSpots(): Promise<PickupSpot[]> {
+  const snap = await getDocs(collection(db, 'pickupSpots'));
+  return snap.docs.map((d) => {
+    const v = d.data();
+    return {
+      id: d.id,
+      name: v.name ?? '',
+      subtitle: v.subtitle ?? 'Safe Pick-Up Zone',
+      location: { latitude: v.location?.latitude ?? 0, longitude: v.location?.longitude ?? 0 },
+    };
+  });
 }
 
-export async function shareTrip(destination: string, etaMinutes: string) {
-  await Share.share({
-    message: `I'm heading to ${destination}. ETA approximately ${etaMinutes}.`,
-  });
+export function dial(phone: string) {
+  return Linking.openURL(`tel:${phone}`);
 }

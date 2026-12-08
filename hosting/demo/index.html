@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>nite — try the app</title>
+  <meta name="robots" content="noindex" />
+  <style>
+    :root { --w: 393px; --h: 852px; --bezel: 13px; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #070707; color: #fff; font-family: ui-monospace, "JetBrains Mono", Menlo, monospace; }
+    body { display: flex; align-items: center; justify-content: center; gap: 72px; overflow: hidden; }
+    .copy { max-width: 300px; }
+    .copy h1 { font-size: 34px; letter-spacing: -1.5px; font-weight: 400; margin: 0 0 14px; }
+    .copy p { color: #8a8a8a; font-size: 12.5px; line-height: 1.7; margin: 0 0 10px; }
+    .copy b { color: #c46cff; font-weight: 500; }
+    .stage { transform-origin: center center; }
+    .phone { position: relative; width: calc(var(--w) + var(--bezel) * 2); height: calc(var(--h) + var(--bezel) * 2); border-radius: 64px; background: #1b1b1d; padding: var(--bezel); box-shadow: 0 0 0 2px #2c2c2f, 0 0 0 5px #0e0e0f, 0 40px 90px rgba(127,63,191,.22), 0 20px 40px rgba(0,0,0,.6); }
+    .phone::before, .phone::after { content: ""; position: absolute; width: 4px; background: #2c2c2f; border-radius: 2px; left: -7px; }
+    .phone::before { top: 150px; height: 56px; box-shadow: 0 78px 0 #2c2c2f; }
+    .phone::after { right: -7px; left: auto; top: 220px; height: 92px; }
+    .screen { position: relative; width: var(--w); height: var(--h); border-radius: 52px; overflow: hidden; background: #0c0c0c; }
+    iframe { width: 100%; height: 100%; border: 0; display: block; background: #0c0c0c; }
+    .island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 120px; height: 34px; border-radius: 20px; background: #000; z-index: 2; pointer-events: none; }
+    .home { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 134px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.55); z-index: 2; pointer-events: none; }
+    /* On a real phone, skip the frame and fill the screen. */
+    @media (max-width: 760px) {
+      body { display: block; }
+      .copy, .phone { display: none; }
+      .stage { transform: none !important; position: fixed; inset: 0; }
+      .screen { width: 100%; height: 100%; border-radius: 0; }
+      .island, .home { display: none; }
+      .m { display: block !important; position: fixed; inset: 0; }
+    }
+    .m { display: none; }
+    .m iframe { width: 100%; height: 100%; }
+    @media (max-width: 1000px) and (min-width: 761px) { .copy { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="copy">
+    <h1>nite.</h1>
+    <p>This is a live preview of the nite app, running in your browser. Create an account or sign in and tap around.</p>
+    <p><b>Works here:</b> Find, Plan, events, invites, reels, profile and settings.</p>
+    <p><b>App only:</b> the live map, Google/Discord sign-in, push alerts, and filming with the camera.</p>
+    <p>Use a test email, and please don't post anything private — this is a shared demo.</p>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="phone">
+      <div class="screen">
+        <div class="island"></div>
+        <iframe id="app" src="app/" title="nite app" allow="autoplay; fullscreen; clipboard-write"></iframe>
+        <div class="home"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Scale the phone down on short windows so it never needs scrolling.
+    var stage = document.getElementById('stage');
+    function fit() {
+      var scale = Math.min(1, (window.innerHeight - 40) / 878, (window.innerWidth - 40) / 419);
+      stage.style.transform = 'scale(' + scale + ')';
+      stage.style.height = 878 * scale + 'px';
+      stage.style.width = 419 * scale + 'px';
+    }
+    // Narrow screens (an actual phone): load the app full-screen with no frame.
+    if (window.matchMedia('(max-width: 760px)').matches) { stage.style.transform = 'none'; stage.style.width = ''; stage.style.height = ''; }
+    else { fit(); window.addEventListener('resize', fit); }
+  </script>
+</body>
+</html>

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { COLORS, LAYOUT } from '../theme';
 
-export type NavTab = 'home' | 'messages' | 'settings' | 'profile';
+export type NavTab = 'home' | 'messages' | 'reels' | 'profile';
 
 type Props = {
   active?: NavTab;
@@ -17,7 +17,7 @@ const INACTIVE = COLORS.icon;
 /**
  * The floating bottom navigation. Reused verbatim by every Find screen — width,
  * height, radius, icon sizes and the plus button must not change per screen.
- * The plus is a sibling of the bar so it can overflow it on both platforms.
+ * The plus posts a reel; the film icon opens the reels feed. The plus is a sibling of the bar so it can overflow it on both platforms.
  */
 export default function BottomNav({ active = 'home', onSelect, onCreate }: Props) {
   const tint = (tab: NavTab) => (tab === active ? ACTIVE : INACTIVE);
@@ -32,8 +32,8 @@ export default function BottomNav({ active = 'home', onSelect, onCreate }: Props
           <Feather name="message-circle" size={22} color={tint('messages')} />
         </Pressable>
         <View style={styles.plusSpacer} />
-        <Pressable style={styles.slot} onPress={() => onSelect?.('settings')}>
-          <Feather name="settings" size={22} color={tint('settings')} />
+        <Pressable style={styles.slot} onPress={() => onSelect?.('reels')}>
+          <Feather name="film" size={22} color={tint('reels')} />
         </Pressable>
         <Pressable style={styles.slot} onPress={() => onSelect?.('profile')}>
           <Feather name="user" size={22} color={tint('profile')} />

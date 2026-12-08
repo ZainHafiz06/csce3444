@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { COLORS, FONTS } from '../theme';
 
-type IconName = 'user' | 'mail' | 'lock' | 'university';
+type IconName = 'user' | 'mail' | 'lock' | 'university' | 'shield';
 
 type Props = {
   icon: IconName;
@@ -11,8 +11,8 @@ type Props = {
   value: string;
   onChangeText: (value: string) => void;
   secureTextEntry?: boolean;
-  keyboardType?: 'default' | 'email-address';
-  textContentType?: 'name' | 'emailAddress' | 'password' | 'newPassword' | 'none';
+  keyboardType?: 'default' | 'email-address' | 'number-pad';
+  textContentType?: 'name' | 'emailAddress' | 'password' | 'newPassword' | 'oneTimeCode' | 'none';
   /** Renders the chevron shown on the university field in create_acc.png. */
   dropdown?: boolean;
   onPress?: () => void;

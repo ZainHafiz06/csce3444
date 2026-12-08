@@ -1,11 +1,13 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { PickupSpot } from '../data/routes';
+import { PickupSpot } from '../services/safeRouteService';
 import { COLORS, FONTS } from '../theme';
 
 type Props = {
   spot: PickupSpot;
+  /** Pre-formatted distance from the user, e.g. "0.2 mi". */
+  distance?: string;
   onPress?: () => void;
 };
 
@@ -13,7 +15,7 @@ type Props = {
  * No campus photography exists yet for these specific locations, so the card
  * uses a dark map-pin placeholder rather than an unrelated stock photo.
  */
-export default function PickupCard({ spot, onPress }: Props) {
+export default function PickupCard({ spot, distance, onPress }: Props) {
   return (
     <Pressable style={styles.card} onPress={onPress}>
       <View style={styles.image}>
@@ -22,10 +24,10 @@ export default function PickupCard({ spot, onPress }: Props) {
 
       <View style={styles.titleRow}>
         <Text numberOfLines={1} style={styles.title}>{spot.name}</Text>
-        <Text style={styles.price}>{spot.price}</Text>
+        <Text style={styles.price}>Free</Text>
       </View>
       <Text style={styles.meta}>{spot.subtitle}</Text>
-      <Text style={styles.meta}>{spot.distance}</Text>
+      <Text style={styles.meta}>{distance ?? ''}</Text>
     </Pressable>
   );
 }

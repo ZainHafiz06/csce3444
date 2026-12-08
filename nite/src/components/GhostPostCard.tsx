@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { GhostPost } from '../types';
 import { COLORS, FONTS } from '../theme';
@@ -7,11 +7,13 @@ import { relativeTime } from '../data/time';
 
 type Props = {
   post: GhostPost;
+  /** Long-press: delete (own post) or report (someone else's). */
+  onLongPress?: () => void;
 };
 
-export default function GhostPostCard({ post }: Props) {
+export default function GhostPostCard({ post, onLongPress }: Props) {
   return (
-    <View style={styles.card}>
+    <Pressable style={styles.card} onLongPress={onLongPress} delayLongPress={350}>
       <View style={styles.row}>
         <MaterialCommunityIcons name="ghost-outline" size={14} color={COLORS.icon} />
         <Text style={styles.author}>{post.authorLabel}</Text>
@@ -19,7 +21,7 @@ export default function GhostPostCard({ post }: Props) {
       </View>
       <Text style={styles.text}>{post.text}</Text>
       {post.approximateLocation ? <Text style={styles.location}>{post.approximateLocation}</Text> : null}
-    </View>
+    </Pressable>
   );
 }
 

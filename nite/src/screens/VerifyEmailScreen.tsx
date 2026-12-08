@@ -1,13 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  Animated,
-  Keyboard,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { COLORS, FONTS, LAYOUT, TYPE } from '../theme';
@@ -15,25 +7,25 @@ import NiteLogo from '../components/NiteLogo';
 import PlanetGlow from '../components/PlanetGlow';
 import AuthChrome from '../components/AuthChrome';
 import PrimaryButton from '../components/PrimaryButton';
+import { useAuth } from '../auth/AuthContext';
+import { friendlyError } from '../lib/api';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'VerifyEmail'>;
 
-const CODE_LENGTH = 6;
 const RESEND_SECONDS = 60;
+const POLL_MS = 4000;
 
 /**
- * The approved six-box code UI (ui_reference/create_acc - 3.png).
- *
- * One off-screen TextInput backs all six boxes: that gives auto-advance,
- * backspace-to-previous and OS autofill/paste of the code for free, which
- * per-box inputs do not. Accepting any six digits is placeholder behaviour —
- * the code still has to be checked against a real backend.
+ * Email verification uses Firebase's built-in link (free, works for any address).
+ * The screen watches for the tap: it re-checks the account every few seconds, and
+ * the button checks on demand. Once verified the navigator moves on by itself.
  */
-export default function VerifyEmailScreen({ navigation, route }: Props) {
-  const [code, setCode] = useState('');
+export default function VerifyEmailScreen(_: Props) {
+  const { user, resendVerification, checkVerification, signOut } = useAuth();
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(RESEND_SECONDS);
-  const input = useRef<TextInput>(null);
-  const [caret] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
     if (secondsLeft <= 0) return;
@@ -42,73 +34,55 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
   }, [secondsLeft]);
 
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(caret, { toValue: 0, duration: 500, delay: 400, useNativeDriver: true }),
-        Animated.timing(caret, { toValue: 1, duration: 500, delay: 100, useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [caret]);
+    const timer = setInterval(() => {
+      checkVerification().catch(() => undefined);
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [checkVerification]);
 
-  const onChange = (value: string) => {
-    setCode(value.replace(/\D/g, '').slice(0, CODE_LENGTH));
+  const check = async () => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      if (!(await checkVerification())) setNotice('not verified yet — tap the link in the email first.');
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const resend = () => {
+  const resend = async () => {
     if (secondsLeft > 0) return;
     setSecondsLeft(RESEND_SECONDS);
-    // TODO: re-issue the verification code.
-  };
-
-  const continueFlow = () => {
-    if (code.length !== CODE_LENGTH) return;
-    Keyboard.dismiss();
-    // TODO: verify the code server-side before routing on.
-    navigation.replace('HomeFind');
+    setError(null);
+    setNotice(null);
+    try {
+      await resendVerification();
+      setNotice('sent again. check spam if you don’t see it.');
+    } catch (e) {
+      setError(friendlyError(e, 'Could not resend the email.'));
+    }
   };
 
   return (
     <View style={styles.root}>
       <PlanetGlow placement="auth" />
-      <AuthChrome onBack={() => navigation.goBack()} step={2} />
+      <AuthChrome onBack={() => signOut()} step={2} />
 
       <View style={styles.content}>
         <NiteLogo width={80} style={{ alignSelf: 'flex-start' }} />
-        <Text style={styles.title}>verify your{'\n'}email.</Text>
-        <Text style={styles.sub}>we sent a 6-digit code to</Text>
-        <Text style={styles.email}>{route.params.email}</Text>
+        <Text style={styles.title}>check your{'\n'}email.</Text>
+        <Text style={styles.sub}>we sent a verification link to</Text>
+        <Text style={styles.email}>{user?.email ?? ''}</Text>
+        <Text style={styles.help}>tap the link, then come back here. this screen continues on its own.</Text>
 
-        <Pressable style={styles.codeRow} onPress={() => input.current?.focus()}>
-          {Array.from({ length: CODE_LENGTH }).map((_, index) => {
-            const focused = index === code.length && code.length < CODE_LENGTH;
-            return (
-              <View key={index} style={[styles.codeBox, focused && styles.codeBoxActive]}>
-                {code[index] ? (
-                  <Text style={styles.codeText}>{code[index]}</Text>
-                ) : focused ? (
-                  <Animated.View style={[styles.caret, { opacity: caret }]} />
-                ) : null}
-              </View>
-            );
-          })}
-        </Pressable>
-
-        <TextInput
-          ref={input}
-          value={code}
-          onChangeText={onChange}
-          keyboardType="number-pad"
-          textContentType="oneTimeCode"
-          autoComplete="one-time-code"
-          maxLength={CODE_LENGTH}
-          style={styles.hiddenInput}
-          autoFocus
-        />
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
         <Text style={styles.resend}>
-          didn’t receive a code?{'  '}
+          didn’t get it?{'  '}
           <Text style={[styles.link, secondsLeft > 0 && styles.linkDisabled]} onPress={resend}>
             resend{secondsLeft > 0 ? ` (${secondsLeft}s)` : ''}
           </Text>
@@ -116,7 +90,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
       </View>
 
       <View style={styles.bottom}>
-        <PrimaryButton label="continue" disabled={code.length !== CODE_LENGTH} onPress={continueFlow} />
+        <PrimaryButton label={busy ? 'checking…' : 'i’ve verified'} disabled={busy} onPress={check} />
       </View>
     </View>
   );
@@ -128,21 +102,9 @@ const styles = StyleSheet.create({
   title: { ...TYPE.authTitle, marginTop: 32, color: COLORS.title },
   sub: { ...TYPE.authSub, marginTop: 13, lineHeight: 18, color: '#9A9A9A' },
   email: { ...TYPE.authSub, lineHeight: 18, color: COLORS.title },
-  codeRow: { flexDirection: 'row', marginTop: 33, gap: 9 },
-  codeBox: {
-    flex: 1,
-    height: 38,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: '#141414',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  codeBoxActive: { borderColor: COLORS.find },
-  codeText: { color: COLORS.title, fontFamily: FONTS.medium, fontSize: 17 },
-  caret: { width: 1.5, height: 17, backgroundColor: COLORS.findBright },
-  hiddenInput: { position: 'absolute', opacity: 0, width: 1, height: 1 },
+  help: { marginTop: 22, color: '#8C8C8C', fontFamily: FONTS.regular, fontSize: 11, lineHeight: 17 },
+  error: { marginTop: 14, color: '#E0708A', fontFamily: FONTS.regular, fontSize: 10, lineHeight: 15 },
+  notice: { marginTop: 14, color: '#C47BFF', fontFamily: FONTS.regular, fontSize: 10, lineHeight: 15 },
   resend: { marginTop: 21, textAlign: 'center', color: '#8C8C8C', fontFamily: FONTS.regular, fontSize: 11 },
   link: { color: '#C47BFF', textDecorationLine: 'underline' },
   linkDisabled: { color: '#6E5C7C' },

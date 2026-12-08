@@ -5,6 +5,7 @@ import ModeToggle, { Mode } from './ModeToggle';
 import FeatureMenu, { FIND_ITEMS, PLAN_ITEMS } from './FeatureMenu';
 import BottomNav, { NavTab } from './BottomNav';
 import { FeatureName, PlanFeatureName } from '../navigation/types';
+import MiniButton from './MiniButton';
 
 type Props = {
   /** Header wording, e.g. "enjoy smarter." / "check the line." */
@@ -17,6 +18,10 @@ type Props = {
   activeTab?: NavTab;
   onSelectTab?: (tab: NavTab) => void;
   onCreate?: () => void;
+  /** Hides the Find/Plan selector and feature tiles (Messages, Settings, Profile). */
+  hideMenu?: boolean;
+  /** Small action above the body, e.g. "new post" — the bottom + is reserved for reels. */
+  headerAction?: { label: string; onPress: () => void };
   children?: React.ReactNode;
 };
 
@@ -36,6 +41,8 @@ export default function FindShell({
   activeTab = 'home',
   onSelectTab,
   onCreate,
+  hideMenu = false,
+  headerAction,
   children,
 }: Props) {
   return (
@@ -43,16 +50,28 @@ export default function FindShell({
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <Text style={styles.header}>{title}</Text>
 
-        <View style={styles.toggle}>
-          <ModeToggle mode={mode} onChange={onChangeMode} />
-        </View>
+        {hideMenu ? (
+          <View style={{ height: LAYOUT.headerToToggle - 14 }} />
+        ) : (
+          <>
+            <View style={styles.toggle}>
+              <ModeToggle mode={mode} onChange={onChangeMode} />
+            </View>
 
-        <FeatureMenu
-          items={mode === 'plan' ? (PLAN_ITEMS as any) : (FIND_ITEMS as any)}
-          mode={mode}
-          active={activeFeature as any}
-          onSelect={onSelectFeature}
-        />
+            <FeatureMenu
+              items={mode === 'plan' ? (PLAN_ITEMS as any) : (FIND_ITEMS as any)}
+              mode={mode}
+              active={activeFeature as any}
+              onSelect={onSelectFeature}
+            />
+          </>
+        )}
+
+        {headerAction ? (
+          <View style={styles.action}>
+            <MiniButton label={`+ ${headerAction.label}`} onPress={headerAction.onPress} />
+          </View>
+        ) : null}
 
         {children}
       </ScrollView>
@@ -75,6 +94,7 @@ const styles = StyleSheet.create({
     color: COLORS.title,
     textAlign: 'center',
   },
+  action: { alignItems: 'flex-end', marginBottom: 14 },
   toggle: {
     marginTop: LAYOUT.headerToToggle,
     marginBottom: LAYOUT.toggleToTiles,

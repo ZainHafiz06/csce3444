@@ -1,0 +1,286 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── helpers ───────────────────────────────────────────────────────────
+    function signedIn() { return request.auth != null; }
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
+    function isUser(uid) { return signedIn() && request.auth.uid == uid; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function str(field, max) {
+      return request.resource.data[field] is string
+        && request.resource.data[field].size() > 0
+        && request.resource.data[field].size() <= max;
+    }
+    function optStr(field, max) {
+      return !(field in request.resource.data)
+        || request.resource.data[field] == null
+        || (request.resource.data[field] is string && request.resource.data[field].size() <= max);
+    }
+
+    // ── users and their private sub-collections ───────────────────────────
+    match /users/{uid} {
+      allow read: if isUser(uid);
+      allow create: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['displayName', 'email', 'university', 'createdAt'])
+        && str('displayName', 60)
+        && optStr('university', 80)
+        && request.resource.data.email == request.auth.token.email.lower()
+        && request.resource.data.createdAt == request.time;
+      allow update: if isUser(uid)
+        && changed().hasOnly(['displayName', 'university', 'photoURL'])
+        && str('displayName', 60) && optStr('university', 80);
+      allow delete: if false; // deleteAccountData Cloud Function only
+
+      match /private/{doc} {
+        allow read, write: if isUser(uid);
+      }
+      match /contacts/{id} {
+        allow read, delete: if isUser(uid);
+        allow create: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['name', 'phone', 'createdAt'])
+          && str('name', 60)
+          && request.resource.data.phone.matches('^\\+[0-9]{8,15}$');
+      }
+      // Saved venues for planning events (doc id = Google place id).
+      match /venues/{id} {
+        allow read, delete: if isUser(uid);
+        allow create: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['name', 'address', 'location', 'createdAt'])
+          && str('name', 120) && str('address', 200)
+          && request.resource.data.location is latlng
+          && request.resource.data.createdAt == request.time;
+      }
+    }
+
+    // ── Events (created in Plan, listed on Find) ──────────────────────────
+    function validEvent() {
+      return str('title', 80) && str('venue', 80) && str('address', 200) && str('category', 20)
+        && optStr('description', 500)
+        && request.resource.data.visibility in ['public', 'invite']
+        && request.resource.data.location is latlng
+        && request.resource.data.startsAt is timestamp
+        && request.resource.data.startsAt > request.time - duration.value(1, 'h')
+        && request.resource.data.startsAt < request.time + duration.value(365, 'd')
+        && (!('endsAt' in request.resource.data) || request.resource.data.endsAt is timestamp)
+        && request.resource.data.coverCents is int
+        && request.resource.data.coverCents >= 0 && request.resource.data.coverCents <= 50000;
+    }
+
+    match /events/{eventId} {
+      // Public events are readable by everyone verified; invite-only ones by the host
+      // and by guests who hold an invite. (Find queries filter on visibility == 'public'.)
+      allow get: if verified() && (
+        resource.data.visibility == 'public'
+        || resource.data.hostId == request.auth.uid
+        || exists(/databases/$(database)/documents/rsvps/$(eventId + '_' + request.auth.uid)));
+      allow list: if verified() && (
+        resource.data.visibility == 'public'
+        || resource.data.hostId == request.auth.uid);
+
+      allow create: if verified()
+        && request.resource.data.keys().hasOnly(['title', 'description', 'host', 'hostId', 'venue', 'address',
+             'location', 'category', 'startsAt', 'endsAt', 'coverCents', 'visibility', 'createdAt'])
+        && request.resource.data.hostId == request.auth.uid
+        && str('host', 60)
+        && validEvent()
+        && request.resource.data.createdAt == request.time;
+      allow update: if verified() && resource.data.hostId == request.auth.uid
+        && changed().hasOnly(['title', 'description', 'venue', 'address', 'location', 'category',
+             'startsAt', 'endsAt', 'coverCents', 'visibility'])
+        && validEvent();
+      allow delete: if verified() && resource.data.hostId == request.auth.uid;
+
+      // One report per user per event (doc id = uid), at most every 5 minutes.
+      match /lineReports/{uid} {
+        allow read: if isUser(uid);
+        allow create: if verified() && isUser(uid)
+          && request.resource.data.userId == uid
+          && request.resource.data.waitMinutes is int
+          && request.resource.data.waitMinutes >= 0 && request.resource.data.waitMinutes <= 300
+          && request.resource.data.fullnessPct is int
+          && request.resource.data.fullnessPct >= 0 && request.resource.data.fullnessPct <= 100
+          && request.resource.data.updatedAt == request.time;
+        allow update: if verified() && isUser(uid)
+          && request.time > resource.data.updatedAt + duration.value(5, 'm')
+          && request.resource.data.userId == uid
+          && request.resource.data.waitMinutes is int
+          && request.resource.data.waitMinutes >= 0 && request.resource.data.waitMinutes <= 300
+          && request.resource.data.fullnessPct is int
+          && request.resource.data.fullnessPct >= 0 && request.resource.data.fullnessPct <= 100
+          && request.resource.data.updatedAt == request.time;
+      }
+    }
+    match /pickupSpots/{id} { allow read: if verified(); allow write: if false; }
+
+    // ── RSVPs and invites: doc id = eventId_userId ────────────────────────
+    match /rsvps/{id} {
+      allow read: if signedIn() && (resource.data.userId == request.auth.uid || resource.data.hostId == request.auth.uid);
+      // Self RSVP to a public event. Invites are created by the inviteGuest function.
+      allow create: if verified()
+        && request.resource.data.keys().hasOnly(['eventId', 'hostId', 'userId', 'userName', 'eventTitle', 'startsAt', 'status', 'createdAt'])
+        && id == request.resource.data.eventId + '_' + request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status in ['going', 'maybe']
+        && str('userName', 60) && str('eventTitle', 80)
+        && request.resource.data.hostId == get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.hostId
+        && get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.visibility == 'public'
+        && request.resource.data.startsAt == get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.startsAt
+        && request.resource.data.createdAt == request.time;
+      allow update: if verified() && resource.data.userId == request.auth.uid
+        && changed().hasOnly(['status', 'userName'])
+        && request.resource.data.status in ['going', 'maybe', 'declined']
+        && str('userName', 60);
+    }
+
+    // ── CrashLink ─────────────────────────────────────────────────────────
+    match /crashListings/{id} {
+      allow read: if verified();
+      allow create: if verified()
+        && request.resource.data.hostId == request.auth.uid
+        && str('title', 80) && str('approximateArea', 80)
+        && optStr('description', 500)
+        && request.resource.data.capacity is int
+        && request.resource.data.capacity >= 1 && request.resource.data.capacity <= 10
+        && request.resource.data.spotsRemaining == request.resource.data.capacity
+        && request.resource.data.available == true
+        && request.resource.data.verifiedHost == false
+        && request.resource.data.createdAt == request.time;
+      allow update: if verified() && resource.data.hostId == request.auth.uid
+        && changed().hasOnly(['available', 'title', 'description']);
+      allow delete: if verified() && resource.data.hostId == request.auth.uid;
+
+      // Exact address: host, or a guest the host has accepted.
+      match /private/details {
+        allow read: if signedIn() && (
+          get(/databases/$(database)/documents/crashListings/$(id)).data.hostId == request.auth.uid
+          || (exists(/databases/$(database)/documents/crashRequests/$(id + '_' + request.auth.uid))
+              && get(/databases/$(database)/documents/crashRequests/$(id + '_' + request.auth.uid)).data.status == 'accepted'));
+        allow write: if verified()
+          && get(/databases/$(database)/documents/crashListings/$(id)).data.hostId == request.auth.uid
+          && request.resource.data.hostId == request.auth.uid;
+      }
+    }
+
+    match /crashRequests/{reqId} {
+      allow read: if signedIn() && (resource.data.guestId == request.auth.uid || resource.data.hostId == request.auth.uid);
+
+      allow create: if verified()
+        && request.resource.data.guestId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && reqId == request.resource.data.listingId + '_' + request.auth.uid
+        && request.resource.data.hostId != request.auth.uid
+        && request.resource.data.hostId == get(/databases/$(database)/documents/crashListings/$(request.resource.data.listingId)).data.hostId
+        && get(/databases/$(database)/documents/crashListings/$(request.resource.data.listingId)).data.available == true
+        && request.resource.data.createdAt == request.time;
+
+      // Host answers a pending request.
+      allow update: if verified() && resource.data.hostId == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['accepted', 'declined']
+        && changed().hasOnly(['status', 'respondedAt']);
+      // Guest cancels, or re-requests after cancelling.
+      allow update: if verified() && resource.data.guestId == request.auth.uid
+        && (
+          (resource.data.status == 'pending' && request.resource.data.status == 'cancelled' && changed().hasOnly(['status']))
+          || (resource.data.status == 'cancelled' && request.resource.data.status == 'pending'
+              && request.resource.data.guestId == resource.data.guestId
+              && request.resource.data.hostId == resource.data.hostId
+              && request.resource.data.listingId == resource.data.listingId)
+        );
+    }
+
+    // ── Ghost ─────────────────────────────────────────────────────────────
+    match /ghostPosts/{id} {
+      allow read: if verified();
+      allow create: if verified()
+        && request.resource.data.authorId == request.auth.uid
+        && str('text', 280) && str('authorLabel', 20)
+        && optStr('approximateLocation', 60)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(25, 'h'); // 24 h TTL + clock-skew slack
+      allow delete: if signedIn() && resource.data.authorId == request.auth.uid;
+    }
+
+    // ── Finder ────────────────────────────────────────────────────────────
+    match /finderItems/{id} {
+      allow read: if verified();
+      allow create: if verified()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.reportType in ['lost', 'found']
+        && str('title', 80) && str('description', 500)
+        && optStr('approximateLocation', 80)
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time;
+      allow update: if verified() && resource.data.reporterId == request.auth.uid
+        && changed().hasOnly(['status']) && request.resource.data.status == 'resolved';
+      allow delete: if verified() && resource.data.reporterId == request.auth.uid;
+    }
+    match /finderClaims/{id} {
+      allow read: if signedIn() && (resource.data.reporterId == request.auth.uid || resource.data.claimantId == request.auth.uid);
+      allow create: if verified()
+        && request.resource.data.claimantId == request.auth.uid
+        && request.resource.data.reporterId != request.auth.uid
+        && str('message', 400)
+        && request.resource.data.createdAt == request.time;
+    }
+
+    // ── Safety ────────────────────────────────────────────────────────────
+    match /checkIns/{id} {
+      allow read: if isUser(resource.data.userId);
+      allow create: if verified()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'active'
+        && request.resource.data.endsAt > request.time
+        && request.resource.data.endsAt <= request.time + duration.value(12, 'h');
+      allow update: if isUser(resource.data.userId)
+        && resource.data.status == 'active'
+        && request.resource.data.status == 'safe'
+        && changed().hasOnly(['status', 'resolvedAt']);
+    }
+    match /trips/{id} {
+      allow read: if isUser(resource.data.ownerId);
+      allow create: if verified() && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isUser(resource.data.ownerId)
+        && changed().hasOnly(['position', 'etaSeconds', 'status', 'updatedAt']);
+      allow delete: if isUser(resource.data.ownerId);
+    }
+
+    // ── Reels (short event videos) ────────────────────────────────────────
+    match /reels/{reelId} {
+      // Queries must include hidden == false (rules are not filters).
+      allow get, list: if verified() && resource.data.hidden == false;
+      allow create: if verified()
+        && request.resource.data.hostId == request.auth.uid
+        && request.resource.data.hidden == false
+        && request.resource.data.likeCount == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.videoUrl is string
+        && request.resource.data.thumbUrl is string
+        && str('hostName', 60)
+        && request.resource.data.caption is string
+        && request.resource.data.caption.size() <= 300
+        && optStr('eventId', 80)
+        && optStr('eventTitle', 120);
+      allow delete: if isUser(resource.data.hostId);
+
+      match /likes/{uid} {
+        allow get: if isUser(uid);
+        allow create: if verified() && isUser(uid);
+        allow delete: if isUser(uid);
+      }
+    }
+
+    // ── Moderation ────────────────────────────────────────────────────────
+    match /reports/{id} {
+      allow create: if verified()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.kind in ['ghost', 'finder', 'crash', 'reel']
+        && str('reason', 200);
+    }
+
+    // Everything else (emailCodes, rateLimits, …) is server-only.
+  }
+}

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex" />
+<title>nite — live trip</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root { --bg:#0C0C0C; --tile:#1E1E1E; --border:#2A2A2A; --purple:#7F3FBF; --bright:#C46CFF; --dim:#6D6D6D; --title:#fff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--title); font-family:'JetBrains Mono',ui-monospace,monospace; }
+  #map { position:absolute; inset:0; background:var(--bg); }
+  .leaflet-container { background:#0C0C0C; font-family:inherit; }
+  .leaflet-control-attribution { background:rgba(12,12,12,.7)!important; color:#555!important; font-size:9px; }
+  .leaflet-control-attribution a { color:#777!important; }
+  .brand { position:absolute; z-index:500; top:max(14px, env(safe-area-inset-top)); left:16px; font-size:15px; letter-spacing:-.5px;
+           background:rgba(26,26,26,.94); padding:8px 14px; border-radius:20px; }
+  .brand b { color:var(--bright); font-weight:600; }
+  .sheet { position:absolute; z-index:500; left:0; right:0; bottom:0; padding:18px 20px calc(18px + env(safe-area-inset-bottom));
+           background:rgba(20,20,20,.97); border:1px solid var(--border); border-bottom:0; border-radius:22px 22px 0 0; }
+  .grab { width:36px; height:4px; border-radius:2px; background:#262626; margin:0 auto 14px; }
+  h1 { font-size:17px; font-weight:500; margin:0 0 4px; letter-spacing:-.4px; }
+  .meta { font-size:11px; color:#A5A5A5; margin:0; }
+  .eta { font-size:26px; font-weight:600; letter-spacing:-.8px; margin:12px 0 2px; }
+  .pill { display:inline-block; margin-top:10px; padding:4px 10px; border-radius:10px; font-size:10px; background:#190F22; border:1px solid var(--purple); color:var(--bright); }
+  .pill.done { background:#0A1C16; border-color:#02C27A; color:#02C27A; }
+  .pill.stale { background:#1E1E1E; border-color:#2A2A2A; color:#8E8E8E; }
+  .dot { width:18px; height:18px; border-radius:50%; background:#fff; border:5px solid var(--purple); box-shadow:0 0 14px var(--bright); position:relative; }
+  .dot::after { content:''; position:absolute; inset:-14px; border-radius:50%; background:var(--purple); opacity:.35; animation:pulse 1.8s ease-out infinite; }
+  @keyframes pulse { from { transform:scale(.4); opacity:.5; } to { transform:scale(1.4); opacity:0; } }
+  .pin { width:26px; height:26px; border-radius:50%; background:var(--purple); border:2px solid var(--bright); box-shadow:0 0 12px var(--bright); }
+  #error { position:absolute; inset:0; z-index:600; display:none; align-items:center; justify-content:center; text-align:center; padding:40px; background:var(--bg); color:#9A9A9A; font-size:13px; line-height:1.6; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="brand">n<b>i</b>te</div>
+<div class="sheet">
+  <div class="grab"></div>
+  <h1 id="title">loading trip…</h1>
+  <p class="meta" id="dest"></p>
+  <div class="eta" id="eta"></div>
+  <p class="meta" id="updated"></p>
+  <span class="pill" id="pill" hidden></span>
+</div>
+<div id="error">this trip link has ended or doesn’t exist.</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+  var id = location.pathname.split('/').filter(Boolean).pop();
+  var $ = function (s) { return document.getElementById(s); };
+  var map = L.map('map', { zoomControl:false, attributionControl:true }).setView([32.9857, -96.7502], 14);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    maxZoom: 19, subdomains: 'abcd',
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>'
+  }).addTo(map);
+
+  function decode(str) {
+    var i = 0, lat = 0, lng = 0, out = [];
+    while (i < str.length) {
+      for (var k = 0; k < 2; k++) {
+        var shift = 0, result = 0, b;
+        do { b = str.charCodeAt(i++) - 63; result |= (b & 31) << shift; shift += 5; } while (b >= 32);
+        var d = (result & 1) ? ~(result >> 1) : (result >> 1);
+        if (k === 0) lat += d; else lng += d;
+      }
+      out.push([lat / 1e5, lng / 1e5]);
+    }
+    return out;
+  }
+
+  var glow, line, me, pin, framed = false;
+  function fmtEta(s) { var m = Math.max(1, Math.round(s / 60)); return m < 60 ? m + ' min' : Math.floor(m/60) + ' hr ' + (m%60) + ' min'; }
+
+  function render(t) {
+    $('title').textContent = t.ownerName + (t.status === 'arrived' ? ' has arrived' : t.status === 'ended' ? ' ended the trip' : ' is on the way');
+    $('dest').textContent = 'heading to ' + t.destinationName;
+    var pill = $('pill'); pill.hidden = false;
+    if (t.status === 'arrived') { $('eta').textContent = 'arrived ✓'; pill.textContent = 'safe'; pill.className = 'pill done'; }
+    else if (t.status === 'ended') { $('eta').textContent = ''; pill.textContent = 'trip ended'; pill.className = 'pill stale'; }
+    else { $('eta').textContent = 'eta ' + fmtEta(t.etaSeconds); pill.textContent = 'live'; pill.className = 'pill'; }
+    var ago = t.updatedAt ? Math.max(0, Math.round((Date.now() - t.updatedAt) / 1000)) : null;
+    $('updated').textContent = ago === null ? '' : 'updated ' + (ago < 60 ? ago + 's' : Math.round(ago/60) + ' min') + ' ago';
+    if (ago !== null && ago > 180 && t.status === 'active') { pill.textContent = 'last seen ' + Math.round(ago/60) + ' min ago'; pill.className = 'pill stale'; }
+
+    var pts = decode(t.polyline || '');
+    if (!line && pts.length) {
+      glow = L.polyline(pts, { color:'#7F3FBF', weight:16, opacity:.22, lineCap:'round' }).addTo(map);
+      line = L.polyline(pts, { color:'#C46CFF', weight:5, lineCap:'round', dashArray: t.mode === 'WALK' ? '1 10' : null }).addTo(map);
+      pin = L.marker([t.destination.latitude, t.destination.longitude], { icon: L.divIcon({ className:'', html:'<div class="pin"></div>', iconSize:[26,26], iconAnchor:[13,13] }) }).addTo(map);
+    }
+    var pos = [t.position.latitude, t.position.longitude];
+    if (!me) me = L.marker(pos, { icon: L.divIcon({ className:'', html:'<div class="dot"></div>', iconSize:[18,18], iconAnchor:[9,9] }) }).addTo(map);
+    else me.setLatLng(pos);
+    if (!framed) { framed = true; map.fitBounds(L.latLngBounds([pos, [t.destination.latitude, t.destination.longitude]]).pad(.4), { paddingBottomRight:[0,160] }); }
+  }
+
+  var timer;
+  function poll() {
+    fetch('/api/trip?id=' + encodeURIComponent(id), { cache:'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (t) { render(t); if (t.status !== 'active') clearInterval(timer); })
+      .catch(function () { $('error').style.display = 'flex'; clearInterval(timer); });
+  }
+  poll(); timer = setInterval(poll, 10000);
+})();
+</script>
+</body>
+</html>

@@ -1,5 +1,7 @@
+import { PlaceDetails, TravelMode } from '../types';
+
 export type FeatureName = 'LiveLines' | 'SafeRoute' | 'CrashLink' | 'Ghost' | 'Finder';
-export type PlanFeatureName = 'Schedule' | 'Tasks' | 'StudyHub' | 'Groups' | 'Resources';
+export type PlanFeatureName = 'CreateEvent' | 'MyEvents' | 'Guests' | 'Invites' | 'Venues';
 
 /** The five Find features, in the fixed order used by FeatureMenu. */
 export const FEATURE_ORDER: FeatureName[] = ['LiveLines', 'SafeRoute', 'CrashLink', 'Ghost', 'Finder'];
@@ -18,7 +20,7 @@ export type RootStackParamList = {
   Welcome: undefined;
   SignIn: undefined;
   CreateAccount: undefined;
-  VerifyEmail: { email: string };
+  VerifyEmail: undefined;
   HomeFind: undefined;
   HomePlan: undefined;
   LiveLines: undefined;
@@ -26,4 +28,16 @@ export type RootStackParamList = {
   CrashLink: undefined;
   Ghost: undefined;
   Finder: undefined;
+  RouteNavigation: { destination: PlaceDetails; mode?: TravelMode; autoShare?: boolean };
+  EventDetail: { eventId: string };
+  Messages: undefined;
+  Settings: undefined;
+  Profile: undefined;
+  CreateEvent: { eventId?: string; venue?: PlaceDetails } | undefined;
+  MyEvents: undefined;
+  Guests: { eventId?: string } | undefined;
+  Invites: { eventId?: string } | undefined;
+  Venues: undefined;
+  Reels: undefined;
+  CreateReel: undefined;
 };

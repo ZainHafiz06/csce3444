@@ -1,39 +1,58 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CrashListing, CrashRequestStatus } from '../types';
 import { COLORS, FONTS } from '../theme';
+import { useAuth } from '../auth/AuthContext';
 import { getMyRequest, requestStay } from '../services/crashLinkService';
-
-const GUEST_ID = 'me';
+import { formatDistance } from '../lib/geo';
 
 type Props = {
   listing: CrashListing;
+  /** Metres from the user, when location is available. */
+  distanceMeters?: number | null;
 };
 
-export default function CrashListingCard({ listing }: Props) {
+export default function CrashListingCard({ listing, distanceMeters }: Props) {
+  const { user, profile } = useAuth();
   const [status, setStatus] = useState<CrashRequestStatus | null>(null);
   const [loading, setLoading] = useState(false);
+  const mine = user?.uid === listing.hostId;
 
   useEffect(() => {
+    if (!user || mine) return;
     let active = true;
-    getMyRequest(listing.id, GUEST_ID).then((req) => {
-      if (active) setStatus(req?.status ?? null);
-    });
+    getMyRequest(listing.id, user.uid)
+      .then((req) => active && setStatus(req && req.status !== 'cancelled' ? req.status : null))
+      .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [listing.id]);
+  }, [listing.id, user, mine]);
 
   const onRequestStay = async () => {
-    if (loading || status || !listing.available) return;
+    if (!user || loading || status || mine || !listing.available) return;
     setLoading(true);
-    const request = await requestStay(listing, GUEST_ID);
-    setStatus(request.status);
-    setLoading(false);
+    try {
+      const req = await requestStay(listing, { uid: user.uid, name: profile?.displayName || 'A student' });
+      setStatus(req.status);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const buttonLabel = !listing.available ? 'Full' : status === 'pending' ? 'Pending' : 'Request Stay';
+  const buttonLabel = mine
+    ? 'Your listing'
+    : !listing.available
+    ? 'Full'
+    : status === 'pending'
+    ? 'Pending'
+    : status === 'accepted'
+    ? 'Accepted'
+    : status === 'declined'
+    ? 'Declined'
+    : 'Request Stay';
+  const disabled = mine || !!status || !listing.available;
 
   return (
     <View style={styles.card}>
@@ -50,24 +69,16 @@ export default function CrashListingCard({ listing }: Props) {
         <Text style={styles.metaLabel}>Host: </Text>{listing.hostName}
         {listing.verifiedHost ? <Text style={styles.verified}>  • verified</Text> : null}
       </Text>
-      <Text style={styles.meta}>{listing.approximateArea} • {listing.distanceMiles} mi</Text>
+      <Text style={styles.meta}>
+        {listing.approximateArea}
+        {distanceMeters != null ? ` • ${formatDistance(distanceMeters)}` : ''}
+      </Text>
       <Text style={styles.meta}>
         {listing.available ? `${listing.spotsRemaining} spot${listing.spotsRemaining === 1 ? '' : 's'} left` : 'No spots remaining'}
       </Text>
 
-      <Pressable
-        style={[styles.button, (status || !listing.available) && styles.buttonDisabled]}
-        onPress={onRequestStay}
-        disabled={!!status || !listing.available || loading}
-      >
-        {loading ? (
-          <ActivityIndicator size="small" color={COLORS.title} />
-        ) : (
-          <>
-            {status === 'pending' ? <Feather name="clock" size={11} color="#CFCFCF" /> : null}
-            <Text style={styles.buttonText}>{buttonLabel}</Text>
-          </>
-        )}
+      <Pressable style={[styles.button, disabled && styles.buttonDisabled]} onPress={onRequestStay}>
+        {loading ? <ActivityIndicator size="small" color="#0F0F0F" /> : <Text style={[styles.buttonText, disabled && styles.buttonTextDisabled]}>{buttonLabel}</Text>}
       </Pressable>
     </View>
   );
@@ -88,18 +99,16 @@ const styles = StyleSheet.create({
   price: { color: COLORS.title, fontFamily: FONTS.medium, fontSize: 10.5, lineHeight: 14 },
   meta: { color: '#A5A5A5', fontFamily: FONTS.regular, fontSize: 9, lineHeight: 13 },
   metaLabel: { color: COLORS.subheader },
-  verified: { color: COLORS.findBright },
+  verified: { color: COLORS.plan },
   button: {
     marginTop: 8,
-    height: 28,
+    height: 30,
     borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.find,
-    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
   },
-  buttonDisabled: { borderColor: COLORS.border },
-  buttonText: { color: '#E6E6E6', fontFamily: FONTS.medium, fontSize: 9.5 },
+  buttonDisabled: { backgroundColor: COLORS.tile },
+  buttonText: { color: '#0F0F0F', fontFamily: FONTS.semibold, fontSize: 9.5 },
+  buttonTextDisabled: { color: '#8E8E8E' },
 });

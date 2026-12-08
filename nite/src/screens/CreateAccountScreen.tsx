@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -9,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AntDesign, Feather, FontAwesome5 } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import { RootStackParamList } from '../navigation/types';
 import { COLORS, FONTS, LAYOUT, TYPE } from '../theme';
 import { isValidEmail, passwordProblem } from '../data/validation';
@@ -18,6 +19,10 @@ import PlanetGlow from '../components/PlanetGlow';
 import AuthChrome from '../components/AuthChrome';
 import AuthField from '../components/AuthField';
 import PrimaryButton from '../components/PrimaryButton';
+import SocialButtons, { SocialDivider } from '../components/SocialButtons';
+import { useAuth } from '../auth/AuthContext';
+import { friendlyError } from '../lib/api';
+import { ENV } from '../config/env';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CreateAccount'>;
 
@@ -30,8 +35,10 @@ export default function CreateAccountScreen({ navigation }: Props) {
   const [university, setUniversity] = useState('');
   const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { signUp } = useAuth();
 
-  const submit = () => {
+  const submit = async () => {
     if (!name.trim()) return setError('Enter your full name.');
     // Any valid email is accepted — a .edu address is NOT required.
     if (!isValidEmail(email)) return setError('Enter a valid email address.');
@@ -40,9 +47,16 @@ export default function CreateAccountScreen({ navigation }: Props) {
     if (password !== confirm) return setError('Passwords do not match.');
     if (!accepted) return setError('Please agree to the Terms of Service and Privacy Policy.');
     setError(null);
-    // TODO: createUserWithEmailAndPassword, then write the users/{uid} profile
-    // document, then send the verification code.
-    navigation.navigate('VerifyEmail', { email: email.trim() });
+    setBusy(true);
+    try {
+      // Creates the account, writes users/{uid}, and emails Firebase's verification link.
+      // The root navigator then moves to VerifyEmail on its own.
+      await signUp({ name, email, password, university });
+    } catch (e) {
+      setError(friendlyError(e, 'Could not create your account. Try again.'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -78,26 +92,16 @@ export default function CreateAccountScreen({ navigation }: Props) {
             {accepted ? <Feather name="check" size={13} color={COLORS.background} /> : null}
           </View>
           <Text style={styles.terms}>
-            I agree to the <Text style={styles.link}>Terms of Service</Text>{'\n'}and <Text style={styles.link}>Privacy Policy</Text>.
+            I agree to the <Text style={styles.link} onPress={() => Linking.openURL(ENV.termsUrl)}>Terms of Service</Text>{'\n'}and <Text style={styles.link} onPress={() => Linking.openURL(ENV.privacyUrl)}>Privacy Policy</Text>.
           </Text>
         </Pressable>
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
-        <PrimaryButton label="create account" onPress={submit} style={styles.button} />
+        <PrimaryButton label={busy ? 'creating…' : 'create account'} onPress={submit} disabled={busy} style={styles.button} />
 
-        <View style={styles.dividerRow}>
-          <View style={styles.rule} />
-          <Text style={styles.dividerText}>or continue with</Text>
-          <View style={styles.rule} />
-        </View>
-
-        {/* Shown in the approved reference; providers are not wired up yet. */}
-        <View style={styles.socialRow}>
-          <View style={styles.social}><AntDesign name="apple" size={21} color="#FFFFFF" /></View>
-          <View style={styles.social}><AntDesign name="google" size={19} color="#FFFFFF" /></View>
-          <View style={styles.social}><FontAwesome5 name="discord" size={19} color="#FFFFFF" /></View>
-        </View>
+        <SocialDivider />
+        <SocialButtons onError={setError} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -124,18 +128,4 @@ const styles = StyleSheet.create({
   link: { color: '#C47BFF', textDecorationLine: 'underline' },
   error: { marginTop: 14, color: '#E0708A', fontFamily: FONTS.regular, fontSize: 10, lineHeight: 15 },
   button: { marginTop: 35 },
-  dividerRow: { marginTop: 25, flexDirection: 'row', alignItems: 'center', gap: 14 },
-  rule: { flex: 1, height: 1, backgroundColor: '#2A2A2A' },
-  dividerText: { color: '#8E8E8E', fontFamily: FONTS.regular, fontSize: 11 },
-  socialRow: { marginTop: 19, flexDirection: 'row', justifyContent: 'center', gap: 11.5 },
-  social: {
-    width: 65,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: COLORS.field,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 });

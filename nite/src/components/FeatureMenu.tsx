@@ -56,29 +56,29 @@ export const FIND_ITEMS: Item<FeatureName>[] = [
 /** The Plan-side equivalents (same geometry, green accent). */
 export const PLAN_ITEMS: Item<PlanFeatureName>[] = [
   {
-    name: 'Schedule',
-    label: 'Schedule',
+    name: 'CreateEvent',
+    label: 'Create',
+    render: (size, color) => <Feather name="plus-circle" size={size} color={color} />,
+  },
+  {
+    name: 'MyEvents',
+    label: 'My Events',
     render: (size, color) => <Feather name="calendar" size={size} color={color} />,
   },
   {
-    name: 'Tasks',
-    label: 'Tasks',
-    render: (size, color) => <Feather name="check-square" size={size} color={color} />,
-  },
-  {
-    name: 'StudyHub',
-    label: 'Study Hub',
-    render: (size, color) => <MaterialCommunityIcons name="book-open-outline" size={size} color={color} />,
-  },
-  {
-    name: 'Groups',
-    label: 'Groups',
+    name: 'Guests',
+    label: 'Guests',
     render: (size, color) => <Feather name="users" size={size} color={color} />,
   },
   {
-    name: 'Resources',
-    label: 'Resources',
-    render: (size, color) => <Feather name="compass" size={size} color={color} />,
+    name: 'Invites',
+    label: 'Invites',
+    render: (size, color) => <Feather name="send" size={size} color={color} />,
+  },
+  {
+    name: 'Venues',
+    label: 'Venues',
+    render: (size, color) => <Feather name="map-pin" size={size} color={color} />,
   },
 ];
 

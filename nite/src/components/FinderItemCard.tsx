@@ -1,18 +1,19 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { FinderItem } from '../types';
 import { COLORS, FONTS } from '../theme';
 import { relativeTime } from '../data/time';
 
 type Props = {
   item: FinderItem;
+  onPress?: () => void;
 };
 
-export default function FinderItemCard({ item }: Props) {
+export default function FinderItemCard({ item, onPress }: Props) {
   const lost = item.reportType === 'lost';
 
   return (
-    <View style={styles.card}>
+    <Pressable style={[styles.card, item.status === 'resolved' && { opacity: 0.5 }]} onPress={onPress}>
       <View style={styles.row}>
         <View style={[styles.badge, lost ? styles.badgeLost : styles.badgeFound]}>
           <Text style={[styles.badgeText, lost ? styles.badgeTextLost : styles.badgeTextFound]}>
@@ -26,7 +27,7 @@ export default function FinderItemCard({ item }: Props) {
       <Text style={styles.meta}>
         {[item.category, item.approximateLocation].filter(Boolean).join(' • ')}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 
